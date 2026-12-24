@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>Private family site</title>
+<style>
+:root{--ink:#17303a;--dim:#51656e;--bg:#e4f0f2;--card:#fff;--side:#0f5c75;--rule:#8fa7ae;--bad:#9b2f22}
+@media(prefers-color-scheme:dark){:root{--ink:#e6eff1;--dim:#a9bcc3;--bg:#10242c;--card:#19333d;--side:#2b87a4;--rule:#5d7b85;--bad:#ffab9c}}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;display:grid;align-content:center;padding:24px 16px}
+main{width:100%;max-width:440px;margin:auto}h1{font:600 32px/1.15 Georgia,serif;margin:0 0 8px}p{margin:0 0 16px}[hidden]{display:none!important}
+label{display:block;font-weight:600;margin:0 0 6px}input[type=password],input[type=text],textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--rule);border-radius:8px;padding:12px;margin:0 0 14px}textarea{height:120px;font:13px/1.4 ui-monospace,monospace;word-break:break-all}
+button{font:600 17px system-ui,sans-serif;min-height:48px;padding:0 20px;border-radius:8px;border:1.5px solid var(--side);background:var(--side);color:#fff;cursor:pointer}button.alt{background:none;color:inherit;border-color:var(--rule)}button:disabled{opacity:.6}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}.tick{display:flex;gap:10px;align-items:center;font-weight:400;min-height:44px;margin:0 0 10px}.tick input{width:20px;height:20px;margin:0}#msg{color:var(--bad);font-weight:600;min-height:1.5em}:focus-visible{outline:3px solid var(--side);outline-offset:2px}
+</style></head><body><main>
+<form id="open" hidden><h1>Private family site</h1><p>Enter the family password to open it.</p>
+<input type="text" name="username" autocomplete="username" value="family" hidden>
+<label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+<label class="tick"><input type="checkbox" id="show">Show password</label><label class="tick"><input type="checkbox" id="keep">Stay signed in on this device</label>
+<button id="go">Open</button></form>
+<form id="set" hidden><h1>Choose the family password</h1><p>You only do this once. Use at least 16 characters, such as five random words. Keep a copy somewhere safe, because nobody can reset it.</p>
+<label for="n1">New password</label><input type="text" id="n1" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<label for="n2">Type it again</label><input type="text" id="n2" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<div class="row"><button>Use this password</button><button type="button" class="alt" id="sug">Suggest one</button></div></form>
+<section id="done" hidden><h1>Password set</h1><p>Save your password now if you haven't yet. Then copy this setup code and send it to Claude. The code does not contain your password.</p><label for="code">Setup code</label><textarea id="code" readonly></textarea><button id="copy">Copy setup code</button></section>
+<p id="msg" role="status"></p></main>
+<script>
+const $=i=>document.getElementById(i),S=crypto.subtle,te=new TextEncoder,IT=1000000,RSA={name:'RSA-OAEP',hash:'SHA-256'};
+const b64=b=>{const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)},un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const norm=p=>p.normalize('NFKC').trim().replace(/\s+/g,' ');
+const kek=async(p,salt,it)=>S.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:it},await S.importKey('raw',te.encode(norm(p)),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const db=(m,f)=>new Promise((y,n)=>{const r=indexedDB.open('fam',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onerror=()=>n(r.error);r.onsuccess=()=>{const q=f(r.result.transaction('k',m).objectStore('k'));q.onsuccess=()=>y(q.result);q.onerror=()=>n(q.error)}});
+const say=t=>$('msg').textContent=t,view=i=>{for(const x of['open','set','done'])$(x).hidden=x!==i};
+let K;
+const load=async key=>{const r=await fetch('data.bin?'+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('missing');const d=new Uint8Array(await r.arrayBuffer()),n=d[0]*256+d[1],raw=await S.decrypt(RSA,key,d.subarray(2,2+n)),aes=await S.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+ const z=await S.decrypt({name:'AES-GCM',iv:d.subarray(2+n,14+n)},aes,d.subarray(14+n)),t=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text();document.open();document.write(t);document.close()};
+const unlock=async p=>{const raw=await S.decrypt({name:'AES-GCM',iv:un(K.i)},await kek(p,un(K.s),K.n),un(K.k));return S.importKey('pkcs8',raw,RSA,false,['decrypt'])};
+$('show').onchange=e=>$('pw').type=e.target.checked?'text':'password';
+$('open').onsubmit=async e=>{e.preventDefault();$('go').disabled=true;say('Opening…');let key;try{key=await unlock($('pw').value)}catch{say("That password didn't work. Check the spelling and try again.");$('go').disabled=false;$('pw').focus();return}
+ try{if($('keep').checked)await db('readwrite',s=>s.put({id:K.p,key},'key')).catch(()=>{});await load(key)}catch{say("The password is right, but the site couldn't load. Check your connection and try again.");$('go').disabled=false}};
+$('sug').onclick=async()=>{const w=(await(await fetch('words.txt')).text()).trim().split('\n'),pick=()=>{const a=new Uint32Array(1),m=Math.floor(2**32/w.length)*w.length;do crypto.getRandomValues(a);while(a[0]>=m);return w[a[0]%w.length]};$('n1').value=Array.from({length:5},pick).join(' ');$('n2').value='';$('n2').focus();say('Write this down, then type it again above: '+$('n1').value)};
+$('set').onsubmit=async e=>{e.preventDefault();const p=norm($('n1').value);if(p.length<16)return say('Please use at least 16 characters.');if(p!==norm($('n2').value))return say("The two passwords don't match.");say('Setting up…');
+ const kp=await S.generateKey({...RSA,modulusLength:3072,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']),s=crypto.getRandomValues(new Uint8Array(16)),i=crypto.getRandomValues(new Uint8Array(12)),k=await S.encrypt({name:'AES-GCM',iv:i},await kek(p,s,IT),await S.exportKey('pkcs8',kp.privateKey));
+ $('code').value='FAMILY1.'+btoa(JSON.stringify({p:b64(await S.exportKey('spki',kp.publicKey)),k:b64(k),s:b64(s),i:b64(i),n:IT}));$('n1').value=$('n2').value='';say('');view('done')};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').value);$('copy').textContent='Copied'}catch{$('code').select();say('Press and hold the code to copy it.')}};
+(async()=>{let r;try{r=await fetch('key.json?'+Date.now(),{cache:'no-store'})}catch{return say("Couldn't connect. Check your connection and reload the page.")}
+ if(r.status===404)return view('set');if(!r.ok)return say("The site couldn't load. Please try again in a minute.");K=await r.json();try{const g=await db('readonly',s=>s.get('key'));if(g&&g.id===K.p){say('Opening…');return await load(g.key)}}catch{say('')}view('open');$('pw').focus()})();
+</script></body></html>
